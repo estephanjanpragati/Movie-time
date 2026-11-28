@@ -1389,6 +1389,75 @@ p {
   }
 }
 
+/* Phone held sideways while watching: the movie fills the screen and your faces become small
+   round bubbles in the corner, a little bigger than a profile picture. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .call.watching .watch-area {
+    padding: 0;
+  }
+  .call.watching .player-frame {
+    border-radius: 0;
+  }
+  .call.watching .faces {
+    position: absolute;
+    top: calc(12px + var(--safe-top));
+    right: calc(12px + var(--safe-right));
+    width: auto;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 4;
+  }
+  .call.watching .faces .tile {
+    width: 64px;
+    height: 64px;
+    aspect-ratio: auto;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  }
+  .call.watching .faces .self-tile {
+    width: 46px;
+    height: 46px;
+  }
+  .call.watching .faces .avatar {
+    width: 80% !important;
+    height: 80% !important;
+    font-size: 17px !important;
+  }
+  .call.watching .faces .tile-muted {
+    left: 50%;
+    bottom: 2px;
+    transform: translateX(-50%);
+    width: 18px;
+    height: 18px;
+  }
+  .call.watching .faces .tile-muted svg {
+    width: 11px;
+    height: 11px;
+  }
+  .call.with-chat .faces {
+    right: calc(var(--chat-w) + 12px);
+  }
+  .call-top,
+  .call-controls {
+    transition: opacity 0.3s ease;
+  }
+  .call.idle .call-top,
+  .call.idle .call-controls {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.wake-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

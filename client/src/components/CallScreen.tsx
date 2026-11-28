@@ -34,6 +34,18 @@ import { StreamVideo } from './Video';
 
 const REACTIONS = ['❤️', '😂', '😮', '😭', '🔥', '😘'];
 
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const mq = matchMedia(query);
+    const update = () => setMatches(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
+
 function Timer({ since }: { since: number }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -113,6 +125,9 @@ export function CallScreen() {
   const [picker, setPicker] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [tray, setTray] = useState(false);
+  const [idle, setIdle] = useState(false);
+  // Phone held sideways: the movie goes full screen and your faces shrink to little bubbles.
+  const landscapePhone = useMediaQuery('(orientation: landscape) and (max-height: 560px)');
   const [watchMode, setWatchMode] = useState(call?.mode === 'watch');
   const [flippable, setFlippable] = useState(false);
   const autoPicked = useRef(false);
@@ -153,6 +168,26 @@ export function CallScreen() {
     }
   }, [call?.status, call?.mode, call?.isCaller, watch]);
 
+  // Full-screen watching on a sideways phone: fade the buttons out after a few seconds; a tap brings them back.
+  const canIdle = landscapePhone && watchMode && call?.status === 'active' && !chatOpen && !tray && !picker;
+  useEffect(() => {
+    if (!canIdle) {
+      setIdle(false);
+      return;
+    }
+    let timer = setTimeout(() => setIdle(true), 4000);
+    const wake = () => {
+      setIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), 4000);
+    };
+    window.addEventListener('pointerdown', wake, true);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointerdown', wake, true);
+    };
+  }, [canIdle]);
+
   // Keep the screen awake during calls.
   useEffect(() => {
     let lock: { release(): Promise<void> } | null = null;
@@ -185,7 +220,9 @@ export function CallScreen() {
   const watching = watchMode && call.status === 'active';
 
   return (
-    <div className={`call${watching ? ' watching' : ''}${chatOpen && watching ? ' with-chat' : ''}`}>
+    <div className={`call${watching ? ' watching' : ''}${chatOpen && watching ? ' with-chat' : ''}${idle ? ' idle' : ''}`}>
+      {/* While the buttons are hidden, the first tap only brings them back (it doesn't pause the movie). */}
+      {idle && <button className="wake-layer" aria-label="Show call controls" onClick={() => setIdle(false)} />}
       {watching ? (
         <>
           <div className="watch-area">
