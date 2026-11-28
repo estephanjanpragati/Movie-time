@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shortWhen } from '../lib/format';
 import { set, useStore } from '../lib/store';
 import type { Chat, Message } from '../lib/types';
@@ -26,7 +26,10 @@ export function ChatList({ onAdd }: { onAdd: () => void }) {
   const me = useStore((s) => s.me);
   const typing = useStore((s) => s.typing);
   const connected = useStore((s) => s.connected);
-  const [askBell, setAskBell] = useState(canAskNotifications());
+  const [askBell, setAskBell] = useState(false);
+  useEffect(() => {
+    canAskNotifications().then(setAskBell);
+  }, []);
 
   const open = (chat: Chat) => {
     if (!activeId) history.pushState({ chat: chat.id }, '');

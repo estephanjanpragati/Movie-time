@@ -9,8 +9,9 @@ import { IncomingCall } from './components/IncomingCall';
 import { Logo } from './components/Logo';
 import { Onboarding } from './components/Onboarding';
 import { api, ApiError, getToken, setToken } from './lib/api';
+import { nativePlugin } from './lib/native';
 import { connect } from './lib/socket';
-import { set, useStore } from './lib/store';
+import { get, set, useStore } from './lib/store';
 
 function Toast() {
   const text = useStore((s) => s.toast);
@@ -56,11 +57,39 @@ export function App() {
     if (!s.hasListeners('call:incoming')) attachCallHandlers(s);
   }, [me]);
 
-  // Phone back button closes the open chat.
+  // Browser back button / gesture: close the open chat, but never leave mid-call.
   useEffect(() => {
-    const onPop = () => set({ activeChatId: null });
+    const onPop = () => {
+      if (get().call) history.pushState({ call: true }, '');
+      else set({ activeChatId: null });
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Android app's hardware back button. Without a handler it would close the whole app.
+  useEffect(() => {
+    type AppPlugin = {
+      addListener(e: 'backButton', cb: () => void): Promise<{ remove(): Promise<void> }>;
+      minimizeApp(): Promise<void>;
+    };
+    const nativeApp = nativePlugin<AppPlugin>('App');
+    if (!nativeApp) return;
+    const handle = nativeApp.addListener('backButton', () => {
+      const { call, incoming, activeChatId } = get();
+      if (document.querySelector('.sheet')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // close the open sheet
+      } else if (call || incoming) {
+        // Stay put: a stray back press must not drop the call.
+      } else if (activeChatId) {
+        set({ activeChatId: null });
+      } else {
+        nativeApp.minimizeApp().catch(() => {}); // like other messengers: go to the background, keep running
+      }
+    });
+    return () => {
+      handle.then((h) => h.remove()).catch(() => {});
+    };
   }, []);
 
   // Let ringtones play later (browsers need one tap first).

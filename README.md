@@ -129,7 +129,12 @@ npm run add:android
 npm run android
 ```
 
-For iPhone, use `npm run add:ios` and then `npm run ios` (needs a Mac with Xcode). The scripts build the web app for your server, create the native project, and add the camera and microphone permissions. After later changes, run `npm run sync`.
+For iPhone, use `npm run add:ios` and then `npm run ios` (needs a Mac with Xcode). The scripts build the web app for your server, create the native project, and add the camera, microphone and notification permissions. After later changes, run `npm run sync`.
+
+The phone app also uses three Capacitor plugins:
+- **App:** the Android back button closes sheets and chats, does nothing during a call, and sends the app to the background from the chat list instead of quitting.
+- **Share:** "Share code" opens the phone's share sheet.
+- **Local Notifications:** messages and calls show notifications while the app is in the background.
 
 ## Desktop app
 
@@ -156,10 +161,11 @@ npm run dist
 
 - **Netflix, Prime Video, Disney+ etc.** use DRM, which blocks other apps from syncing them and turns screen shares black. This affects every watch-party app; Rave works around it by having each person log into their own account inside its built-in browser. Here, use YouTube, your own files, or links.
 - **Echo:** the movie's sound can leak into your microphone. Earphones give the best experience.
-- **YouTube inside the store builds:** some videos refuse to play outside youtube.com, and the Capacitor app can hit this more often than the browser version.
+- **YouTube inside the store builds:** some videos refuse to play outside youtube.com. The iPhone app runs from a `capacitor://` address, which YouTube may refuse to play; this hasn't been tested on a real iPhone yet. If it fails, the fix is to host the YouTube player on a small page on your own server and embed that page instead.
+- **Calls in the background:** when the phone app goes to the background mid-call, Android may cut off the camera and microphone, and iOS suspends the app after a short while. Keeping a call alive in the background needs native call support (a foreground service on Android, CallKit on iOS).
 - **Abuse limits:** each network can create 20 accounts an hour. Each person, and each network, gets 10 invite-code attempts per 15 minutes, so codes can't be guessed. An IPv6 network counts as its whole /64 block, so switching addresses doesn't get around the limit.
 - **Storage:** messages live in one JSON file, which is fine for one server and a handful of couples. Swap `server/src/store.js` for Postgres or SQLite before scaling up.
-- **Notifications** only arrive while the app is open or in the background. Push notifications to a closed app need a push service (FCM/APNs). That's the natural next step.
+- **Notifications** only arrive while the app is open or in the background. On iPhone that's only a short while, because iOS suspends background apps. Notifications for a fully closed app, including ringing for incoming calls, need a push service (FCM/APNs). That's the natural next step.
 
 ## Project layout
 

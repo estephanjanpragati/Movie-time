@@ -22,6 +22,7 @@ function CallPill({ msg, mine }: { msg: Message; mine: boolean }) {
 
 export function MessageList({ chat, compact = false }: { chat: Chat; compact?: boolean }) {
   const messages = useStore((s) => s.messages[chat.id] || EMPTY);
+  const loaded = useStore((s) => !!s.messages[chat.id]);
   const hasMore = useStore((s) => s.hasMore[chat.id]);
   const meId = useStore((s) => s.me?.id);
   const typing = useStore((s) => !!s.typing[chat.id]);
@@ -35,6 +36,10 @@ export function MessageList({ chat, compact = false }: { chat: Chat; compact?: b
     stick.current = true;
     older.current = null;
   }, [chat.id]);
+
+  useEffect(() => {
+    if (!loaded) loadMessages(chat.id).catch(() => {});
+  }, [chat.id, loaded]);
 
   // Keep pinned to the bottom when new messages arrive (unless the user scrolled up to read);
   // when older ones are prepended, keep the same message in view.

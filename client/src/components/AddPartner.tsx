@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, SERVER_URL } from '../lib/api';
+import { nativePlugin } from '../lib/native';
 import { set, toast, upsertChat } from '../lib/store';
 import { IconCopy, IconShare } from './Icons';
 import { Sheet } from './Sheet';
@@ -23,6 +24,16 @@ export function AddPartner({ onClose }: { onClose: () => void }) {
 
   async function share() {
     if (!code) return;
+    // The Android app's web view has no navigator.share: use the native share sheet.
+    const nativeShare = nativePlugin<{ share(o: { title: string; text: string; dialogTitle?: string }): Promise<unknown> }>('Share');
+    if (nativeShare) {
+      try {
+        await nativeShare.share({ title: 'Movie Time', text: message, dialogTitle: 'Send your code' });
+      } catch {
+        /* cancelled */
+      }
+      return;
+    }
     if (navigator.share) {
       try {
         await navigator.share({ title: 'Movie Time', text: message });

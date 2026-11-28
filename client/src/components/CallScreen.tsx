@@ -9,6 +9,7 @@ import {
   toggleMic,
 } from '../call/callManager';
 import { duration } from '../lib/format';
+import { markRead } from '../lib/socket';
 import { useStore } from '../lib/store';
 import type { Chat } from '../lib/types';
 import { WatchPicker } from '../watch/WatchPicker';
@@ -115,6 +116,18 @@ export function CallScreen() {
   const [watchMode, setWatchMode] = useState(call?.mode === 'watch');
   const [flippable, setFlippable] = useState(false);
   const autoPicked = useRef(false);
+  const messageCount = useStore((s) => (s.call ? s.messages[s.call.chatId]?.length || 0 : 0));
+
+  // While the chat panel is open, what arrives there is read.
+  useEffect(() => {
+    if (chatOpen && call) markRead(call.chatId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatOpen, messageCount]);
+
+  // Phones' back gesture shouldn't leave the page (and drop the call): App re-adds this entry.
+  useEffect(() => {
+    history.pushState({ ...(history.state || {}), call: true }, '');
+  }, []);
 
   useEffect(() => {
     canFlipCamera().then(setFlippable);

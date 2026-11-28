@@ -38,9 +38,10 @@ if (fs.existsSync(plist)) {
     xml = xml.replace(/<dict>/, `<dict>\n\t<key>${key}</key>\n\t<string>${value}</string>`);
     added++;
   }
-  // Keep audio going when the screen locks mid-call.
+  // Keep call audio going when the screen locks. (Not "voip": Apple rejects apps that declare it
+  // without CallKit/PushKit, which this app doesn't use.)
   if (!xml.includes('<key>UIBackgroundModes</key>')) {
-    xml = xml.replace(/<dict>/, '<dict>\n\t<key>UIBackgroundModes</key>\n\t<array>\n\t\t<string>audio</string>\n\t\t<string>voip</string>\n\t</array>');
+    xml = xml.replace(/<dict>/, '<dict>\n\t<key>UIBackgroundModes</key>\n\t<array>\n\t\t<string>audio</string>\n\t</array>');
     added++;
   }
   fs.writeFileSync(plist, xml);

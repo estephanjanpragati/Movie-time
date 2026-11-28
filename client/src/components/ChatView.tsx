@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { startCall } from '../call/callManager';
 import { lastSeen } from '../lib/format';
-import { loadMessages, markRead } from '../lib/socket';
+import { markRead } from '../lib/socket';
 import { activeChat, set, useStore } from '../lib/store';
 import { Avatar } from './Avatar';
 import { Composer } from './Composer';
@@ -11,18 +11,16 @@ import { MessageList } from './MessageList';
 export function ChatView() {
   const chat = useStore(activeChat);
   const typing = useStore((s) => (chat ? !!s.typing[chat.id] : false));
-  const loaded = useStore((s) => (chat ? !!s.messages[chat.id] : false));
   const inCall = useStore((s) => !!s.call);
   const chatId = chat?.id;
 
   useEffect(() => {
     if (!chatId) return;
-    if (!loaded) loadMessages(chatId).catch(() => {});
     markRead(chatId);
     const onVisible = () => document.visibilityState === 'visible' && markRead(chatId);
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [chatId, loaded]);
+  }, [chatId]);
 
   if (!chat) {
     return (
