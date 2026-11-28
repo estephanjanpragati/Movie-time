@@ -307,21 +307,40 @@ export async function flipCamera() {
   const old = stream?.getVideoTracks()[0];
   if (!stream || !old) return;
   const next = facing === 'user' ? 'environment' : 'user';
+  // The camera sender (not a screen-share sender, which has its own stream).
+  const sender = pc?.getSenders().find((s) => s.track === old);
+  const camera = (mode: 'user' | 'environment') =>
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: mode } } }).then((s) => s.getVideoTracks()[0]);
+
+  let track: MediaStreamTrack | null = null;
   try {
-    old.stop(); // some phones can't open two cameras at once
-    const fresh = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: next } } });
-    const track = fresh.getVideoTracks()[0];
-    track.enabled = get().camOn;
-    stream.removeTrack(old);
-    stream.addTrack(track);
-    // The camera sender (not a screen-share sender, which has its own stream).
-    const sender = pc?.getSenders().find((s) => s.track === old);
-    await sender?.replaceTrack(track);
-    facing = next;
-    set({ localStream: new MediaStream(stream.getTracks()) });
+    track = await camera(next);
   } catch {
-    toast("Couldn't switch camera");
+    // Some phones can't open two cameras at once: free the current one and try again.
+    old.stop();
+    track = await camera(next).catch(() => null);
+    if (!track) {
+      // Put the original camera back so the call keeps its video.
+      track = await camera(facing).catch(() =>
+        navigator.mediaDevices.getUserMedia({ video: true }).then((s) => s.getVideoTracks()[0]).catch(() => null),
+      );
+      toast("Couldn't switch camera");
+      if (!track) return;
+      swapTrack(stream, old, track, sender);
+      return;
+    }
   }
+  old.stop();
+  swapTrack(stream, old, track, sender);
+  facing = next;
+}
+
+function swapTrack(stream: MediaStream, old: MediaStreamTrack, track: MediaStreamTrack, sender?: RTCRtpSender) {
+  track.enabled = get().camOn;
+  stream.removeTrack(old);
+  stream.addTrack(track);
+  sender?.replaceTrack(track).catch(() => {});
+  set({ localStream: new MediaStream(stream.getTracks()) });
 }
 
 export async function canFlipCamera() {

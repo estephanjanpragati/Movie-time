@@ -34,11 +34,25 @@ export async function refreshChats() {
 export async function loadMessages(chatId: string, older = false) {
   const current = get().messages[chatId];
   const before = older && current?.length ? current[0].createdAt : undefined;
-  const { messages, hasMore } = await api.messages(chatId, before);
+  const { messages, hasMore } = await api.messages(chatId, { before });
   set((s) => ({
     messages: { ...s.messages, [chatId]: older ? [...messages, ...(s.messages[chatId] || [])] : messages },
     hasMore: { ...s.hasMore, [chatId]: hasMore },
   }));
+}
+
+/** Fetch messages newer than the newest one we hold and merge them in. */
+async function catchUp(chatId: string) {
+  const held = (get().messages[chatId] || []).filter((m) => !m.pending);
+  const newest = held[held.length - 1];
+  if (!newest) return loadMessages(chatId);
+  let after = newest.createdAt;
+  for (let page = 0; page < 10; page++) {
+    const { messages, hasMore } = await api.messages(chatId, { after });
+    messages.forEach((m) => putMessage(m));
+    if (!hasMore || !messages.length) break;
+    after = messages[messages.length - 1].createdAt;
+  }
 }
 
 export function connect(): Socket {
@@ -53,8 +67,8 @@ export function connect(): Socket {
     set({ connected: true });
     syncClock(s);
     refreshChats().catch(() => {});
-    // Catch up on anything missed while offline.
-    for (const chatId of Object.keys(get().messages)) loadMessages(chatId).catch(() => {});
+    // Catch up on anything missed while offline, keeping the history already on screen.
+    for (const chatId of Object.keys(get().messages)) catchUp(chatId).catch(() => {});
   });
   s.on('disconnect', () => set({ connected: false }));
   s.on('connect_error', (err) => {

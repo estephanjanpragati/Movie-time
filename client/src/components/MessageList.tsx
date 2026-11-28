@@ -28,33 +28,44 @@ export function MessageList({ chat, compact = false }: { chat: Chat; compact?: b
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const prevHeight = useRef(0);
+  /** Set while older messages are loading: the scroll height and first message before they arrive. */
+  const older = useRef<{ height: number; firstId: string | undefined } | null>(null);
 
   useEffect(() => {
     stick.current = true;
+    older.current = null;
   }, [chat.id]);
 
-  // Keep pinned to the bottom when new messages arrive (unless the user scrolled up to read).
+  // Keep pinned to the bottom when new messages arrive (unless the user scrolled up to read);
+  // when older ones are prepended, keep the same message in view.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (prevHeight.current && loadingOlder) {
-      el.scrollTop = el.scrollHeight - prevHeight.current;
-      prevHeight.current = 0;
-      setLoadingOlder(false);
-    } else if (stick.current) {
+    const pending = older.current;
+    if (pending && messages[0]?.id !== pending.firstId) {
+      el.scrollTop += el.scrollHeight - pending.height;
+      older.current = null;
+    } else if (stick.current && !pending) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, typing, loadingOlder]);
+  }, [messages, typing]);
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (el.scrollTop < 60 && hasMore && !loadingOlder) {
-      prevHeight.current = el.scrollHeight;
+    if (el.scrollTop < 60 && hasMore && !older.current) {
+      older.current = { height: el.scrollHeight, firstId: messages[0]?.id };
       setLoadingOlder(true);
-      loadMessages(chat.id, true).catch(() => setLoadingOlder(false));
+      loadMessages(chat.id, true)
+        .catch(() => {})
+        // After React has rendered the new page (or if nothing came back), allow the next load.
+        .finally(() =>
+          requestAnimationFrame(() => {
+            older.current = null;
+            setLoadingOlder(false);
+          }),
+        );
     }
   };
 

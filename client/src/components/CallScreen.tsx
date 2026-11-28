@@ -143,9 +143,17 @@ export function CallScreen() {
   // Keep the screen awake during calls.
   useEffect(() => {
     let lock: { release(): Promise<void> } | null = null;
+    let done = false;
     const nav = navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> } };
-    nav.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+    nav.wakeLock
+      ?.request('screen')
+      .then((l) => {
+        if (done) l.release().catch(() => {});
+        else lock = l;
+      })
+      .catch(() => {});
     return () => {
+      done = true;
       lock?.release().catch(() => {});
     };
   }, []);

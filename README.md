@@ -103,6 +103,7 @@ For a quick test from your phone, a tunnel such as `cloudflared tunnel --url htt
 | --- | --- |
 | `PORT` | Port to listen on (default `3001`) |
 | `DATA_FILE` | Where users and messages are stored (default `server/data/db.json`) |
+| `TRUST_PROXY` | Set to `1` when running behind a proxy or host that terminates https (Render, Fly.io, Railway, nginx). Without it, every visitor looks like the same IP and the sign-up / invite-code limits are shared by everyone. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay. **Recommended:** without one, some calls on mobile data or strict Wi-Fi won't connect. Coturn, Twilio, Cloudflare Calls or Metered all work. `TURN_URL` may hold several URLs, comma-separated. |
 | `ICE_SERVERS` | Or give the full WebRTC `iceServers` JSON yourself |
 
@@ -156,6 +157,7 @@ npm run dist
 - **Netflix, Prime Video, Disney+ etc.** use DRM, which blocks other apps from syncing them and turns screen shares black. This affects every watch-party app; Rave works around it by having each person log into their own account inside its built-in browser. Here, use YouTube, your own files, or links.
 - **Echo:** the movie's sound can leak into your microphone. Earphones give the best experience.
 - **YouTube inside the store builds:** some videos refuse to play outside youtube.com, and the Capacitor app can hit this more often than the browser version.
+- **Abuse limits:** each network can create 20 accounts an hour. Each person, and each network, gets 10 invite-code attempts per 15 minutes, so codes can't be guessed.
 - **Storage:** messages live in one JSON file, which is fine for one server and a handful of couples. Swap `server/src/store.js` for Postgres or SQLite before scaling up.
 - **Notifications** only arrive while the app is open or in the background. Push notifications to a closed app need a push service (FCM/APNs). That's the natural next step.
 

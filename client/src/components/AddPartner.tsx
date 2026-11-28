@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api } from '../lib/api';
+import { api, SERVER_URL } from '../lib/api';
 import { set, toast, upsertChat } from '../lib/store';
 import { IconCopy, IconShare } from './Icons';
 import { Sheet } from './Sheet';
@@ -18,7 +18,7 @@ export function AddPartner({ onClose }: { onClose: () => void }) {
   }, []);
 
   const message = code
-    ? `Let's use Movie Time to chat and watch movies together 🍿 My code is ${code}. Open ${location.origin} and tap "Enter a code".`
+    ? `Let's use Movie Time to chat and watch movies together 🍿 My code is ${code}. Open ${SERVER_URL || location.origin} and tap "Enter a code".`
     : '';
 
   async function share() {

@@ -149,7 +149,7 @@ export async function youtubeAdapter(
       } catch {
         /* already gone */
       }
-      host.innerHTML = '';
+      mount.remove(); // only our own player; the host may hold a newer one
     },
   };
 }

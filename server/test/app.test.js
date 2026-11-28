@@ -126,3 +126,39 @@ test('two people pair, chat, call and watch in sync', async () => {
   const types = (await api(`/api/chats/${chatId}/messages`, { token: b.token })).body.messages.map((m) => m.type);
   assert.deepEqual(types, ['text', 'watch', 'call']);
 });
+
+test('guessing invite codes is rate limited', async () => {
+  const limited = createApp({ limits: { join: { limit: 3 } } });
+  await new Promise((r) => limited.server.listen(0, r));
+  const url = `http://localhost:${limited.server.address().port}`;
+  const call = (path, body, token) =>
+    fetch(url + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  try {
+    const guesser = (await call('/api/register', { name: 'Guesser' })).body;
+    const statuses = [];
+    for (let i = 0; i < 5; i++) statuses.push((await call('/api/join', { code: `ZZZZZ${i}` }, guesser.token)).status);
+    assert.deepEqual(statuses, [404, 404, 404, 429, 429]);
+  } finally {
+    limited.io.close();
+    limited.server.close();
+  }
+});
+
+test('catching up after a reconnect returns only newer messages, oldest first', async () => {
+  const a = (await api('/api/register', { body: { name: 'Kai' } })).body;
+  const b = (await api('/api/register', { body: { name: 'Noor' } })).body;
+  const { code } = (await api('/api/invite', { token: a.token, body: {} })).body;
+  const chatId = (await api('/api/join', { token: b.token, body: { code } })).body.chat.id;
+  const sa = await socketFor(a.token);
+  const sent = [];
+  for (const text of ['one', 'two', 'three']) {
+    sent.push((await ack(sa, 'message:send', { chatId, text })).message);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const res = await api(`/api/chats/${chatId}/messages?after=${sent[0].createdAt}`, { token: b.token });
+  assert.deepEqual(res.body.messages.map((m) => m.text), ['two', 'three']);
+});

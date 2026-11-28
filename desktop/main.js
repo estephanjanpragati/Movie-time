@@ -7,6 +7,15 @@ const config = require('./config.json');
 const APP_URL = process.env.MOVIE_TIME_URL || config.url;
 const appOrigin = new URL(APP_URL).origin;
 
+/** True only for the app's exact origin (not look-alikes such as https://app.example.com.evil.net). */
+function isAppUrl(url) {
+  try {
+    return new URL(url).origin === appOrigin;
+  } catch {
+    return false;
+  }
+}
+
 const ALLOWED = new Set(['media', 'display-capture', 'notifications', 'fullscreen', 'clipboard-sanitized-write', 'screen-wake-lock']);
 
 function offlinePage(message) {
@@ -34,7 +43,9 @@ function createWindow() {
   win.loadURL(APP_URL);
 
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
-    if (isMainFrame && url.startsWith(appOrigin)) win.loadURL(offlinePage(`Check your internet connection. (${desc})`));
+    // -3 (ERR_ABORTED) just means a newer navigation replaced this one, not that we're offline.
+    if (code === -3 || !isMainFrame || !isAppUrl(url)) return;
+    win.loadURL(offlinePage(`Check your internet connection. (${desc})`));
   });
 
   // Links to other sites open in the normal browser.
@@ -43,16 +54,28 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(appOrigin) && !url.startsWith('data:')) {
+    if (!isAppUrl(url) && !url.startsWith('data:')) {
       e.preventDefault();
       shell.openExternal(url);
     }
   });
 }
 
+// One window only: a second launch focuses the existing one instead of opening another.
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
 app.whenReady().then(() => {
+  if (!primary) return;
   const ses = session.defaultSession;
-  const fromApp = (wc, origin) => (origin || wc?.getURL() || '').startsWith(appOrigin);
+  const fromApp = (wc, origin) => isAppUrl(origin || wc?.getURL() || '');
 
   ses.setPermissionRequestHandler((wc, permission, callback, details) =>
     callback(ALLOWED.has(permission) && fromApp(wc, details.requestingUrl)),
@@ -77,14 +100,3 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
-
-// One window only: a second launch focuses the existing one.
-if (!app.requestSingleInstanceLock()) app.quit();
-else
-  app.on('second-instance', () => {
-    const [win] = BrowserWindow.getAllWindows();
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
-  });

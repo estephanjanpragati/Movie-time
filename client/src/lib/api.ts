@@ -54,9 +54,14 @@ export const api = {
   chats: () => request<{ chats: Chat[] }>('/api/chats'),
   invite: () => request<{ code: string; expiresAt: number }>('/api/invite', { method: 'POST' }),
   join: (code: string) => request<{ chat: Chat }>('/api/join', { method: 'POST', body: JSON.stringify({ code }) }),
-  messages: (chatId: string, before?: number) =>
-    request<{ messages: Message[]; hasMore: boolean }>(
-      `/api/chats/${encodeURIComponent(chatId)}/messages${before ? `?before=${before}` : ''}`,
-    ),
+  messages: (chatId: string, opts: { before?: number; after?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.before) q.set('before', String(opts.before));
+    if (opts.after) q.set('after', String(opts.after));
+    const qs = q.toString();
+    return request<{ messages: Message[]; hasMore: boolean }>(
+      `/api/chats/${encodeURIComponent(chatId)}/messages${qs ? `?${qs}` : ''}`,
+    );
+  },
   config: () => request<{ iceServers: RTCIceServer[] }>('/api/config'),
 };

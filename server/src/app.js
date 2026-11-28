@@ -13,6 +13,27 @@ const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const CALL_GRACE_MS = 20_000;
 const MAX_TEXT = 4000;
 
+/**
+ * Tiny fixed-window rate limiter (in memory, per key). Keeps invite codes from being
+ * guessed and stops sign-up spam without another dependency.
+ */
+export function rateLimiter({ limit, windowMs }) {
+  const hits = new Map();
+  return function allow(key) {
+    const now = Date.now();
+    let entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(key, entry);
+    }
+    entry.count++;
+    if (hits.size > 10_000) {
+      for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+    }
+    return entry.count <= limit;
+  };
+}
+
 const id = (prefix) => `${prefix}_${crypto.randomBytes(9).toString('base64url')}`;
 const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
@@ -41,9 +62,12 @@ function iceServers() {
   return servers;
 }
 
-export function createApp({ dataFile, clientDir } = {}) {
+export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   const store = createStore(dataFile);
   const db = store.data;
+
+  const registerLimit = rateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, ...limits.register });
+  const joinLimit = rateLimiter({ limit: 10, windowMs: 15 * 60 * 1000, ...limits.join });
 
   /** userId -> number of connected sockets */
   const online = new Map();
@@ -51,6 +75,8 @@ export function createApp({ dataFile, clientDir } = {}) {
   const calls = new Map();
 
   const app = express();
+  // Behind a proxy (Render, Fly, nginx…) set TRUST_PROXY=1 so rate limits see the real client IP.
+  if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
   app.use(cors());
   app.use(express.json({ limit: '32kb' }));
 
@@ -106,6 +132,8 @@ export function createApp({ dataFile, clientDir } = {}) {
     next();
   }
 
+  const tooMany = (res) => res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
+
   const cleanName = (name) => (typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 40) : '');
 
   // ---------- REST ----------
@@ -114,6 +142,7 @@ export function createApp({ dataFile, clientDir } = {}) {
   app.get('/api/config', (_req, res) => res.json({ iceServers: iceServers() }));
 
   app.post('/api/register', (req, res) => {
+    if (!registerLimit(`ip:${req.ip}`)) return tooMany(res);
     const name = cleanName(req.body?.name);
     if (!name) return res.status(400).json({ error: 'Tell us your name first.' });
     const token = crypto.randomBytes(32).toString('base64url');
@@ -169,6 +198,8 @@ export function createApp({ dataFile, clientDir } = {}) {
   });
 
   app.post('/api/join', auth, (req, res) => {
+    // Every attempt counts, so codes can't be guessed by brute force (per person and per network).
+    if (!joinLimit(`u:${req.user.id}`) || !joinLimit(`ip:${req.ip}`)) return tooMany(res);
     const code = String(req.body?.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const invite = db.invites[code];
     if (!invite || invite.expiresAt < Date.now()) {
@@ -200,8 +231,13 @@ export function createApp({ dataFile, clientDir } = {}) {
     const chat = memberChat(req.params.id, req.user.id);
     if (!chat) return res.status(404).json({ error: 'Chat not found.' });
     const before = Number(req.query.before) || Infinity;
+    const after = Number(req.query.after) || 0;
     const limit = Math.min(Number(req.query.limit) || 60, 200);
-    const all = (db.messages[chat.id] || []).filter((m) => m.createdAt < before);
+    const all = (db.messages[chat.id] || []).filter((m) => m.createdAt < before && m.createdAt > after);
+    if (after) {
+      // Catching up after a reconnect: oldest first, so nothing in between is skipped.
+      return res.json({ messages: all.slice(0, limit), hasMore: all.length > limit });
+    }
     res.json({ messages: all.slice(-limit), hasMore: all.length > limit });
   });
 
