@@ -41,18 +41,21 @@ export async function loadMessages(chatId: string, older = false) {
   }));
 }
 
-/** Fetch messages newer than the newest one we hold and merge them in. */
+/** Fetch messages after the newest one we hold and merge them in, keeping loaded history. */
 async function catchUp(chatId: string) {
   const held = (get().messages[chatId] || []).filter((m) => !m.pending);
-  const newest = held[held.length - 1];
-  if (!newest) return loadMessages(chatId);
-  let after = newest.createdAt;
+  let afterId = held[held.length - 1]?.id;
+  if (!afterId) return loadMessages(chatId);
   for (let page = 0; page < 10; page++) {
-    const { messages, hasMore } = await api.messages(chatId, { after });
+    const { messages, hasMore, reset } = await api.messages(chatId, { afterId });
+    // Our cursor is gone: start over from the latest page.
+    if (reset) return loadMessages(chatId);
     messages.forEach((m) => putMessage(m));
-    if (!hasMore || !messages.length) break;
-    after = messages[messages.length - 1].createdAt;
+    if (!hasMore) return;
+    afterId = messages[messages.length - 1].id;
   }
+  // Missed too much to page through: show the latest page rather than leave a gap.
+  await loadMessages(chatId);
 }
 
 export function connect(): Socket {

@@ -51,6 +51,7 @@ interface YTPlayer {
   getCurrentTime(): number;
   getPlayerState(): number;
   getVideoData?(): { title?: string };
+  getIframe?(): HTMLIFrameElement;
   destroy(): void;
 }
 declare global {
@@ -144,12 +145,21 @@ export async function youtubeAdapter(
       listener = cb;
     },
     destroy: () => {
+      // The API swaps `mount` for an iframe, so remember the iframe to clean up ourselves
+      // if destroy() fails. Only our own player goes: the host may hold a newer one.
+      let iframe: HTMLIFrameElement | undefined;
+      try {
+        iframe = player.getIframe?.();
+      } catch {
+        /* not created */
+      }
       try {
         player.destroy();
       } catch {
         /* already gone */
       }
-      mount.remove(); // only our own player; the host may hold a newer one
+      iframe?.remove();
+      mount.remove();
     },
   };
 }

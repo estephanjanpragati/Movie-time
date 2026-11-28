@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { io as connect } from 'socket.io-client';
-import { createApp } from '../src/app.js';
+import { createApp, networkKey, trustProxySetting } from '../src/app.js';
 
 let server;
 let base;
@@ -159,6 +159,27 @@ test('catching up after a reconnect returns only newer messages, oldest first', 
     sent.push((await ack(sa, 'message:send', { chatId, text })).message);
     await new Promise((r) => setTimeout(r, 5));
   }
-  const res = await api(`/api/chats/${chatId}/messages?after=${sent[0].createdAt}`, { token: b.token });
+  const res = await api(`/api/chats/${chatId}/messages?afterId=${sent[0].id}`, { token: b.token });
   assert.deepEqual(res.body.messages.map((m) => m.text), ['two', 'three']);
+  assert.equal(res.body.hasMore, false);
+
+  const paged = await api(`/api/chats/${chatId}/messages?afterId=${sent[0].id}&limit=1`, { token: b.token });
+  assert.deepEqual(paged.body.messages.map((m) => m.text), ['two']);
+  assert.equal(paged.body.hasMore, true);
+
+  const unknown = await api(`/api/chats/${chatId}/messages?afterId=m_gone`, { token: b.token });
+  assert.equal(unknown.body.reset, true);
+});
+
+test('rate limits group IPv6 clients by /64 and read proxy settings safely', () => {
+  assert.equal(networkKey('203.0.113.9'), '203.0.113.9');
+  assert.equal(networkKey('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(networkKey('2001:db8:aa:bb:1::1'), networkKey('2001:db8:aa:bb:ffff:2:3:4'));
+  assert.notEqual(networkKey('2001:db8:aa:bb::1'), networkKey('2001:db8:aa:bc::1'));
+
+  assert.equal(trustProxySetting(undefined), 'loopback, linklocal, uniquelocal');
+  assert.equal(trustProxySetting('true'), true);
+  assert.equal(trustProxySetting('FALSE'), false);
+  assert.equal(trustProxySetting('2'), 2);
+  assert.equal(trustProxySetting('10.0.0.0/8'), '10.0.0.0/8');
 });

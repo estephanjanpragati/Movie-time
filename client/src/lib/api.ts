@@ -54,12 +54,12 @@ export const api = {
   chats: () => request<{ chats: Chat[] }>('/api/chats'),
   invite: () => request<{ code: string; expiresAt: number }>('/api/invite', { method: 'POST' }),
   join: (code: string) => request<{ chat: Chat }>('/api/join', { method: 'POST', body: JSON.stringify({ code }) }),
-  messages: (chatId: string, opts: { before?: number; after?: number } = {}) => {
+  messages: (chatId: string, opts: { before?: number; afterId?: string } = {}) => {
     const q = new URLSearchParams();
     if (opts.before) q.set('before', String(opts.before));
-    if (opts.after) q.set('after', String(opts.after));
+    if (opts.afterId) q.set('afterId', opts.afterId);
     const qs = q.toString();
-    return request<{ messages: Message[]; hasMore: boolean }>(
+    return request<{ messages: Message[]; hasMore: boolean; reset?: boolean }>(
       `/api/chats/${encodeURIComponent(chatId)}/messages${qs ? `?${qs}` : ''}`,
     );
   },

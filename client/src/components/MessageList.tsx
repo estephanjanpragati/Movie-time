@@ -55,13 +55,16 @@ export function MessageList({ chat, compact = false }: { chat: Chat; compact?: b
     if (!el) return;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (el.scrollTop < 60 && hasMore && !older.current) {
-      older.current = { height: el.scrollHeight, firstId: messages[0]?.id };
+      const pending = { height: el.scrollHeight, firstId: messages[0]?.id };
+      older.current = pending;
       setLoadingOlder(true);
       loadMessages(chat.id, true)
         .catch(() => {})
         // After React has rendered the new page (or if nothing came back), allow the next load.
+        // Only clear our own load: by now the user may have opened another chat and started one there.
         .finally(() =>
           requestAnimationFrame(() => {
+            if (older.current !== pending) return;
             older.current = null;
             setLoadingOlder(false);
           }),

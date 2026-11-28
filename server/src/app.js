@@ -19,6 +19,12 @@ const MAX_TEXT = 4000;
  */
 export function rateLimiter({ limit, windowMs }) {
   const hits = new Map();
+  // Drop expired windows once per window, off the request path.
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+  }, windowMs);
+  sweep.unref?.();
   return function allow(key) {
     const now = Date.now();
     let entry = hits.get(key);
@@ -27,11 +33,39 @@ export function rateLimiter({ limit, windowMs }) {
       hits.set(key, entry);
     }
     entry.count++;
-    if (hits.size > 10_000) {
-      for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
-    }
     return entry.count <= limit;
   };
+}
+
+/**
+ * The "network" a request comes from, for rate limiting: the IPv4 address, or the /64
+ * prefix for IPv6 (one machine can easily use every address in its /64).
+ */
+export function networkKey(ip = '') {
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(':')) return ip;
+  const addr = ip.split('%')[0].toLowerCase();
+  const [head, tail] = addr.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = addr.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (parseInt(g || '0', 16) || 0).toString(16))
+    .join(':')}::/64`;
+}
+
+/** TRUST_PROXY: "true"/"false", a hop count ("1"), or a list of addresses/subnets. */
+export function trustProxySetting(value) {
+  // Default: trust proxies on loopback / private networks, which is how Render, Fly.io,
+  // Railway and a local nginx reach the app. Public clients can't spoof their address.
+  if (value === undefined || value === '') return 'loopback, linklocal, uniquelocal';
+  const v = String(value).trim().toLowerCase();
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  if (/^\d+$/.test(v)) return Number(v);
+  return String(value);
 }
 
 const id = (prefix) => `${prefix}_${crypto.randomBytes(9).toString('base64url')}`;
@@ -75,8 +109,8 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   const calls = new Map();
 
   const app = express();
-  // Behind a proxy (Render, Fly, nginx…) set TRUST_PROXY=1 so rate limits see the real client IP.
-  if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+  // So rate limits see each visitor's real address when the app runs behind a proxy.
+  app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY));
   app.use(cors());
   app.use(express.json({ limit: '32kb' }));
 
@@ -142,7 +176,7 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   app.get('/api/config', (_req, res) => res.json({ iceServers: iceServers() }));
 
   app.post('/api/register', (req, res) => {
-    if (!registerLimit(`ip:${req.ip}`)) return tooMany(res);
+    if (!registerLimit(`net:${networkKey(req.ip)}`)) return tooMany(res);
     const name = cleanName(req.body?.name);
     if (!name) return res.status(400).json({ error: 'Tell us your name first.' });
     const token = crypto.randomBytes(32).toString('base64url');
@@ -199,7 +233,7 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
 
   app.post('/api/join', auth, (req, res) => {
     // Every attempt counts, so codes can't be guessed by brute force (per person and per network).
-    if (!joinLimit(`u:${req.user.id}`) || !joinLimit(`ip:${req.ip}`)) return tooMany(res);
+    if (!joinLimit(`u:${req.user.id}`) || !joinLimit(`net:${networkKey(req.ip)}`)) return tooMany(res);
     const code = String(req.body?.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const invite = db.invites[code];
     if (!invite || invite.expiresAt < Date.now()) {
@@ -230,14 +264,18 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   app.get('/api/chats/:id/messages', auth, (req, res) => {
     const chat = memberChat(req.params.id, req.user.id);
     if (!chat) return res.status(404).json({ error: 'Chat not found.' });
-    const before = Number(req.query.before) || Infinity;
-    const after = Number(req.query.after) || 0;
     const limit = Math.min(Number(req.query.limit) || 60, 200);
-    const all = (db.messages[chat.id] || []).filter((m) => m.createdAt < before && m.createdAt > after);
-    if (after) {
-      // Catching up after a reconnect: oldest first, so nothing in between is skipped.
-      return res.json({ messages: all.slice(0, limit), hasMore: all.length > limit });
+    const msgs = db.messages[chat.id] || [];
+    if (req.query.afterId) {
+      // Catching up after a reconnect: everything after a message we already have, oldest first.
+      // Messages are stored in send order, so the id is an exact cursor (no timestamp ties).
+      const index = msgs.findIndex((m) => m.id === req.query.afterId);
+      if (index === -1) return res.json({ messages: msgs.slice(-limit), hasMore: false, reset: true });
+      const rest = msgs.slice(index + 1);
+      return res.json({ messages: rest.slice(0, limit), hasMore: rest.length > limit });
     }
+    const before = Number(req.query.before) || Infinity;
+    const all = msgs.filter((m) => m.createdAt < before);
     res.json({ messages: all.slice(-limit), hasMore: all.length > limit });
   });
 

@@ -26,7 +26,6 @@ let partnerCameraId: string | null = null;
 let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 let iceLoaded = false;
 let socketId: string | undefined;
-let facing: 'user' | 'environment' = 'user';
 
 /** What we're broadcasting to the partner (screen share or a file being played here). */
 let broadcast: { stream: MediaStream; senders: RTCRtpSender[]; onStop: () => void } | null = null;
@@ -302,37 +301,59 @@ export function toggleCam() {
   signal({ cam: on });
 }
 
+let flipping = false;
+
 export async function flipCamera() {
+  if (flipping) return; // a double tap would open two cameras
   const stream = get().localStream;
   const old = stream?.getVideoTracks()[0];
   if (!stream || !old) return;
-  const next = facing === 'user' ? 'environment' : 'user';
-  // The camera sender (not a screen-share sender, which has its own stream).
-  const sender = pc?.getSenders().find((s) => s.track === old);
-  const camera = (mode: 'user' | 'environment') =>
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: mode } } }).then((s) => s.getVideoTracks()[0]);
-
-  let track: MediaStreamTrack | null = null;
+  flipping = true;
   try {
-    track = await camera(next);
-  } catch {
-    // Some phones can't open two cameras at once: free the current one and try again.
-    old.stop();
-    track = await camera(next).catch(() => null);
-    if (!track) {
-      // Put the original camera back so the call keeps its video.
-      track = await camera(facing).catch(() =>
-        navigator.mediaDevices.getUserMedia({ video: true }).then((s) => s.getVideoTracks()[0]).catch(() => null),
-      );
-      toast("Couldn't switch camera");
-      if (!track) return;
-      swapTrack(stream, old, track, sender);
-      return;
+    const current = old.getSettings();
+    // The camera sender (not a screen-share sender, which has its own stream).
+    const sender = pc?.getSenders().find((s) => s.track === old);
+
+    // Phones report which way the camera faces; laptops with several webcams don't,
+    // so there we step to the next camera in the device list.
+    let target: MediaTrackConstraints;
+    let original: MediaTrackConstraints | true = current.deviceId ? { deviceId: { exact: current.deviceId } } : true;
+    if (current.facingMode === 'user' || current.facingMode === 'environment') {
+      target = { facingMode: { exact: current.facingMode === 'user' ? 'environment' : 'user' } };
+      original = { facingMode: { exact: current.facingMode } };
+    } else {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && d.deviceId);
+      const others = cams.filter((c) => c.deviceId !== current.deviceId);
+      if (!others.length) return toast('No other camera found');
+      const index = cams.findIndex((c) => c.deviceId === current.deviceId);
+      const next = index === -1 ? others[0] : cams[(index + 1) % cams.length];
+      target = { deviceId: { exact: next.deviceId } };
     }
+
+    const open = (video: MediaTrackConstraints | true) =>
+      navigator.mediaDevices
+        .getUserMedia({ video })
+        .then((s) => s.getVideoTracks()[0] || null)
+        .catch(() => null);
+
+    let track = await open(target);
+    if (!track) {
+      // Some phones can't open two cameras at once: free the current one and try again.
+      old.stop();
+      track = await open(target);
+      if (!track) {
+        // Put the original camera back so the call keeps its video.
+        const restored = (await open(original)) || (await open(true));
+        toast("Couldn't switch camera");
+        if (restored) swapTrack(stream, old, restored, sender);
+        return;
+      }
+    }
+    old.stop();
+    swapTrack(stream, old, track, sender);
+  } finally {
+    flipping = false;
   }
-  old.stop();
-  swapTrack(stream, old, track, sender);
-  facing = next;
 }
 
 function swapTrack(stream: MediaStream, old: MediaStreamTrack, track: MediaStreamTrack, sender?: RTCRtpSender) {
