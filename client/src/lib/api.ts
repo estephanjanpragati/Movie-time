@@ -4,6 +4,25 @@ import type { Chat, Message, User } from './types';
 export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
 
 const TOKEN_KEY = 'mt.token';
+const PUSH_KEY = 'mt.pushId';
+
+/** This device's push registration, so the server knows when it's already open and skips the push. */
+export function getPushId(): string | null {
+  try {
+    return localStorage.getItem(PUSH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPushId(id: string | null) {
+  try {
+    if (id) localStorage.setItem(PUSH_KEY, id);
+    else localStorage.removeItem(PUSH_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export function getToken(): string | null {
   try {
@@ -64,4 +83,7 @@ export const api = {
     );
   },
   config: () => request<{ iceServers: RTCIceServer[] }>('/api/config'),
+  pushConfig: () => request<{ webPushKey: string; fcm: boolean; apns: boolean }>('/api/push/config'),
+  pushRegister: (body: { kind: 'web'; subscription: PushSubscriptionJSON } | { kind: 'fcm' | 'apns'; token: string }) =>
+    request<{ id: string }>('/api/push/register', { method: 'POST', body: JSON.stringify(body) }),
 };

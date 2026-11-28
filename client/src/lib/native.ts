@@ -14,6 +14,9 @@ const cap = () => (window as unknown as { Capacitor?: CapacitorGlobal }).Capacit
 
 export const isNativeApp = () => !!cap()?.isNativePlatform?.();
 
+/** 'android' | 'ios' in the phone app, 'web' otherwise. */
+export const nativePlatform = () => (isNativeApp() ? cap()?.getPlatform?.() || 'web' : 'web');
+
 /** A native plugin, or null when it isn't installed / we're on the web. */
 export function nativePlugin<T = any>(name: string): T | null {
   const c = cap();

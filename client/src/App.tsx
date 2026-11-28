@@ -10,6 +10,7 @@ import { Logo } from './components/Logo';
 import { Onboarding } from './components/Onboarding';
 import { api, ApiError, getToken, setToken } from './lib/api';
 import { nativePlugin } from './lib/native';
+import { openFromNotification, setupPush } from './lib/push';
 import { connect } from './lib/socket';
 import { get, set, useStore } from './lib/store';
 
@@ -55,7 +56,24 @@ export function App() {
     if (!me) return;
     const s = connect();
     if (!s.hasListeners('call:incoming')) attachCallHandlers(s);
+    // Keep this device's push registration fresh (only if notifications were already allowed).
+    setupPush(false);
   }, [me]);
+
+  // Opened from a notification: ?chat=…&answer=1 (new window) or a message from the service worker.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const chat = params.get('chat');
+    if (chat) {
+      openFromNotification(chat, params.get('answer') === '1');
+      history.replaceState(history.state, '', location.pathname);
+    }
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'open-chat') openFromNotification(e.data.chatId, !!e.data.answer);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, []);
 
   // Browser back button / gesture: close the open chat, but never leave mid-call.
   useEffect(() => {

@@ -494,6 +494,19 @@ export const getCastVideo = () => castVideo;
 export const getBroadcastStream = () => broadcast?.stream || null;
 export const isBroadcasting = () => !!broadcast;
 
+// ---------------------------------------------------------------- answering from a notification
+
+let autoAnswer: { chatId: string; until: number } | null = null;
+
+/** "Answer" was tapped on a notification: pick up as soon as the call reaches this device. */
+export function answerWhenRinging(chatId: string) {
+  if (get().incoming?.chatId === chatId) {
+    acceptCall();
+    return;
+  }
+  autoAnswer = { chatId, until: Date.now() + 30_000 };
+}
+
 // ---------------------------------------------------------------- socket wiring
 
 export function attachCallHandlers(s: Socket) {
@@ -527,6 +540,11 @@ export function attachCallHandlers(s: Socket) {
     }
     loadIce();
     set({ incoming: { chatId, mode, from } });
+    if (autoAnswer?.chatId === chatId && Date.now() < autoAnswer.until) {
+      autoAnswer = null;
+      acceptCall();
+      return;
+    }
     startRingtone();
     notify(from.name, mode === 'watch' ? 'wants to watch something with you 🍿' : 'is video calling you', () => {});
   });

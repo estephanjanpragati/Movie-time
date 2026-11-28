@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { api, getToken, SERVER_URL, setToken } from './api';
+import { api, getPushId, getToken, SERVER_URL, setToken } from './api';
 import { get, patchChat, patchPartner, putMessage, set, toast, upsertChat } from './store';
 import type { Chat, Message, User } from './types';
 import { notify } from './notify';
@@ -61,7 +61,7 @@ async function catchUp(chatId: string) {
 export function connect(): Socket {
   if (socket) return socket;
   const s = io(SERVER_URL || undefined, {
-    auth: (cb) => cb({ token: getToken() }),
+    auth: (cb) => cb({ token: getToken(), pushId: getPushId() }),
     transports: ['websocket', 'polling'],
   });
   socket = s;

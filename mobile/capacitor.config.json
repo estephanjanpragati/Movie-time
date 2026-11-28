@@ -9,5 +9,10 @@
   "ios": {
     "contentInset": "never",
     "allowsLinkPreview": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": []
+    }
   }
 }

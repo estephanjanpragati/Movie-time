@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { shortWhen } from '../lib/format';
 import { set, useStore } from '../lib/store';
 import type { Chat, Message } from '../lib/types';
+import { isNativeApp } from '../lib/native';
 import { askNotifications, canAskNotifications } from '../lib/notify';
+import { setupPush } from '../lib/push';
 import { Avatar } from './Avatar';
 import { IconBell, IconPlus } from './Icons';
 import { Logo } from './Logo';
@@ -27,8 +29,19 @@ export function ChatList({ onAdd }: { onAdd: () => void }) {
   const typing = useStore((s) => s.typing);
   const connected = useStore((s) => s.connected);
   const [askBell, setAskBell] = useState(false);
+  const [homeHint, setHomeHint] = useState(false);
   useEffect(() => {
     canAskNotifications().then(setAskBell);
+    // iPhone Safari only allows web push for apps added to the Home Screen.
+    const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone;
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem('mt.homeHint') === 'no';
+    } catch {
+      /* ignore */
+    }
+    setHomeHint(iOS && !standalone && !isNativeApp() && !dismissed);
   }, []);
 
   const open = (chat: Chat) => {
@@ -54,11 +67,27 @@ export function ChatList({ onAdd }: { onAdd: () => void }) {
         <button
           className="banner banner-action"
           onClick={async () => {
-            await askNotifications();
+            if (await askNotifications()) await setupPush(true);
             setAskBell(false);
           }}
         >
-          <IconBell size={16} /> Turn on notifications so you never miss a call
+          <IconBell size={16} /> Turn on notifications so calls ring even when the app is closed
+        </button>
+      )}
+
+      {homeHint && chats.length > 0 && (
+        <button
+          className="banner banner-action"
+          onClick={() => {
+            setHomeHint(false);
+            try {
+              localStorage.setItem('mt.homeHint', 'no');
+            } catch {
+              /* ignore */
+            }
+          }}
+        >
+          <IconBell size={16} /> To hear calls when the app is closed, tap Share → Add to Home Screen, then open it from there. (Tap to hide)
         </button>
       )}
 

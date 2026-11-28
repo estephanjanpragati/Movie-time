@@ -24,4 +24,9 @@ const www = path.join(mobile, 'www');
 fs.rmSync(www, { recursive: true, force: true });
 fs.cpSync(path.join(client, 'dist'), www, { recursive: true });
 fs.rmSync(path.join(www, 'test.mp4'), { force: true });
-console.log('Copied to mobile/www');
+// iOS installs this as the incoming-call sound (Library/Sounds) on first launch.
+fs.copyFileSync(path.join(mobile, 'resources/ringtone.caf'), path.join(www, 'ringtone.caf'));
+// Android must not start Firebase without its config file (that would crash the app).
+const fcm = fs.existsSync(path.join(mobile, 'google-services.json'));
+fs.writeFileSync(path.join(www, 'native.json'), JSON.stringify({ fcm }));
+console.log(`Copied to mobile/www (Android push: ${fcm ? 'on' : 'off until google-services.json is added'})`);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
+import { createPush } from './push.js';
 import { createStore } from './store.js';
 
 const COLORS = ['#ff5a7a', '#ff8a3d', '#f5b700', '#2bb673', '#1fb5c9', '#4f7cff', '#8a5cff', '#e255c9'];
@@ -96,7 +97,7 @@ function iceServers() {
   return servers;
 }
 
-export function createApp({ dataFile, clientDir, limits = {} } = {}) {
+export function createApp({ dataFile, clientDir, limits = {}, env = process.env, log = console, pushOptions = {} } = {}) {
   const store = createStore(dataFile);
   const db = store.data;
 
@@ -107,6 +108,12 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   const online = new Map();
   /** chatId -> live call */
   const calls = new Map();
+  /** push target id -> number of connected sockets on that device */
+  const liveDevices = new Map();
+  const push = createPush({ db, save: store.save, env, log, ...pushOptions });
+  const connectedDevices = () => new Set([...liveDevices].filter(([, n]) => n > 0).map(([id]) => id));
+  const sendPush = (userId, msg) =>
+    push.send(userId, msg, { skip: connectedDevices() }).catch((err) => log.error('[push]', err.message));
 
   const app = express();
   // So rate limits see each visitor's real address when the app runs behind a proxy.
@@ -174,6 +181,36 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
   app.get('/api/config', (_req, res) => res.json({ iceServers: iceServers() }));
+
+  // ---------- push notifications ----------
+  app.get('/api/push/config', (_req, res) => res.json(push.config()));
+
+  app.post('/api/push/register', auth, (req, res) => {
+    try {
+      const target = push.register(req.user.id, req.body || {});
+      res.json({ id: target.id });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/push/unregister', auth, (req, res) => {
+    push.unregister(req.user.id, String(req.body?.id || ''));
+    res.json({ ok: true });
+  });
+
+  // "Decline" straight from a notification: the service worker has no login, so the ring
+  // push carries a one-off token for this call instead.
+  app.post('/api/calls/:chatId/decline', (req, res) => {
+    const call = calls.get(req.params.chatId);
+    const token = String(req.body?.token || '');
+    if (!call || call.callee || !call.declineToken || token.length !== call.declineToken.length ||
+        !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(call.declineToken))) {
+      return res.json({ ok: false });
+    }
+    endCall(call.chatId, 'declined');
+    res.json({ ok: true });
+  });
 
   app.post('/api/register', (req, res) => {
     if (!registerLimit(`net:${networkKey(req.ip)}`)) return tooMany(res);
@@ -296,6 +333,8 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
     const user = userByToken(socket.handshake.auth?.token);
     if (!user) return next(new Error('unauthorized'));
     socket.data.uid = user.id;
+    const pushId = socket.handshake.auth?.pushId;
+    if (typeof pushId === 'string' && push.owns(user.id, pushId)) socket.data.pushId = pushId;
     next();
   });
 
@@ -335,7 +374,18 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
       missed: !call.startedAt,
       declined: reason === 'declined',
     });
+    // Never answered (they hung up or it rang out): turn the ringing notification into "missed call".
+    if (!call.startedAt && reason !== 'declined' && chat) {
+      sendPush(partnerOf(chat, call.caller.uid), { type: 'missed', chatId, from: db.users[call.caller.uid]?.name });
+    }
   }
+
+  const bindDevice = (socket, id) => {
+    if (socket.data.boundPush === id) return;
+    if (socket.data.boundPush) liveDevices.set(socket.data.boundPush, (liveDevices.get(socket.data.boundPush) || 1) - 1);
+    socket.data.boundPush = id;
+    if (id) liveDevices.set(id, (liveDevices.get(id) || 0) + 1);
+  };
 
   io.on('connection', (socket) => {
     const uid = socket.data.uid;
@@ -344,6 +394,20 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
     const count = (online.get(uid) || 0) + 1;
     online.set(uid, count);
     if (count === 1) setPresence(uid, true);
+    bindDevice(socket, socket.data.pushId || null);
+
+    // This device registered for push after connecting: it's live, don't push to it.
+    socket.on('push:bind', (payload) => {
+      const id = payload?.id;
+      if (typeof id === 'string' && push.owns(uid, id)) bindDevice(socket, id);
+    });
+
+    // Opened the app from a ringing notification (or just came online): show the call that's still ringing.
+    for (const call of calls.values()) {
+      if (!call.callee && call.caller.uid !== uid && memberChat(call.chatId, uid)) {
+        socket.emit('call:incoming', { chatId: call.chatId, mode: call.mode, from: publicUser(db.users[call.caller.uid]) });
+      }
+    }
 
     socket.on('time', (cb) => typeof cb === 'function' && cb(Date.now()));
 
@@ -355,6 +419,10 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
       const text = typeof payload.text === 'string' ? payload.text.trim().slice(0, MAX_TEXT) : '';
       if (!text) return reply({ error: 'Empty message.' });
       const msg = addMessage(chat.id, uid, 'text', text, payload.replyTo ? { replyTo: String(payload.replyTo) } : null);
+      const partner = partnerOf(chat, uid);
+      if (!(online.get(partner) > 0)) {
+        sendPush(partner, { type: 'message', chatId: chat.id, from: db.users[uid].name, text: text.length > 140 ? `${text.slice(0, 139)}…` : text });
+      }
       reply({ message: msg });
     });
 
@@ -384,7 +452,15 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
         return reply({ error: 'A call is already going on.' });
       }
       const mode = payload.mode === 'watch' ? 'watch' : 'video';
-      const call = { chatId: chat.id, mode, caller: { uid, socket: socket.id }, callee: null, startedAt: null, watch: null };
+      const call = {
+        chatId: chat.id,
+        mode,
+        caller: { uid, socket: socket.id },
+        callee: null,
+        startedAt: null,
+        watch: null,
+        declineToken: crypto.randomBytes(16).toString('base64url'),
+      };
       call.ringTimer = setTimeout(() => calls.get(chat.id) === call && !call.callee && endCall(chat.id, 'missed'), 45_000);
       calls.set(chat.id, call);
       io.to(`user:${partnerOf(chat, uid)}`).emit('call:incoming', {
@@ -392,6 +468,8 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
         mode,
         from: publicUser(db.users[uid]),
       });
+      // Ring their phones / browsers that aren't open right now.
+      sendPush(partnerOf(chat, uid), { type: 'call', chatId: chat.id, mode, from: db.users[uid].name, declineToken: call.declineToken });
       reply({ ok: true });
     });
 
@@ -484,6 +562,7 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
     });
 
     socket.on('disconnect', () => {
+      bindDevice(socket, null);
       const left = (online.get(uid) || 1) - 1;
       if (left <= 0) {
         online.delete(uid);
@@ -503,5 +582,6 @@ export function createApp({ dataFile, clientDir, limits = {} } = {}) {
     });
   });
 
-  return { app, server, io, store };
+  io.on('close', () => push.close());
+  return { app, server, io, store, push };
 }
