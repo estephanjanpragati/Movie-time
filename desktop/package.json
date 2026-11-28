@@ -1,0 +1,49 @@
+{
+  "name": "movie-time-desktop",
+  "productName": "Movie Time",
+  "version": "0.1.0",
+  "description": "Chat, video call and watch movies in sync with your person.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.movietime.desktop",
+    "productName": "Movie Time",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "main.js",
+      "config.json",
+      "icon.png"
+    ],
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "target": "dmg",
+      "icon": "icon.png",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Movie Time uses your camera for video calls.",
+        "NSMicrophoneUsageDescription": "Movie Time uses your microphone for calls."
+      }
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "icon.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Network",
+      "icon": "icon.png"
+    }
+  }
+}

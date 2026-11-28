@@ -1,0 +1,10 @@
+node_modules/
+dist/
+server/data/
+desktop/out/
+mobile/www/
+mobile/android/
+mobile/ios/
+*.log
+.DS_Store
+.env

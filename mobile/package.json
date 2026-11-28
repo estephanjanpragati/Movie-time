@@ -1,0 +1,23 @@
+{
+  "name": "movie-time-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Android and iOS app for Movie Time (Capacitor).",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "add:android": "npm run build:web && cap add android && node scripts/permissions.mjs",
+    "add:ios": "npm run build:web && cap add ios && node scripts/permissions.mjs",
+    "sync": "npm run build:web && cap sync",
+    "android": "npm run sync && cap open android",
+    "ios": "npm run sync && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

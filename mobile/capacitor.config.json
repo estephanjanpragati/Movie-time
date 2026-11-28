@@ -1,0 +1,13 @@
+{
+  "appId": "app.movietime.couple",
+  "appName": "Movie Time",
+  "webDir": "www",
+  "backgroundColor": "#111015",
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  }
+}

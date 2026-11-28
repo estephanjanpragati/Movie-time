@@ -1,0 +1,19 @@
+{
+  "name": "movie-time",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Chat, video call and watch movies in sync with your long-distance partner.",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c magenta,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm start -w server",
+    "test": "node --test server/test/*.test.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
